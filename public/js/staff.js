@@ -118,7 +118,7 @@ const Staff = {
         break;
       }
       case 'walkfree': { // van het pad het gras op (of terug) om groen te verzorgen
-        if (Guests.moveEntity(s, dt)) { if (s.task === 'tend' && !s.returning) { s.state = 'work'; s.timer = 2.5; } else { s.returning = false; s.state = 'idle'; s.timer = 0.3; } }
+        if (Guests.moveEntity(s, dt)) { if (s.task && !s.returning) { s.state = 'work'; s.timer = s.pendingTimer || 2.5; s.pendingTimer = 0; } else { s.returning = false; s.state = 'idle'; s.timer = 0.3; } }
         break;
       }
       case 'work': {
@@ -139,9 +139,11 @@ const Staff = {
     const o = s.target ? World.objects.get(s.target) : null;
     s.walking = false;
     if (s.task === 'litter') { const i = World.idx(Math.floor(s.x), Math.floor(s.y)); if (World.litter[i] > 0) { s.state = 'work'; s.timer = Math.min(4, 0.7 * World.litter[i]); s.workTile = i; return; } s.state = 'idle'; s.timer = 0.2; return; }
-    if (s.task === 'clean' && o) { s.state = 'work'; s.timer = 4; s.hidden = DATA.items[o.type].indoor; return; }
-    if (s.task === 'repair' && o) { if (!o.broken) { s.state = 'idle'; s.timer = 0.2; return; } s.state = 'work'; s.timer = 6; return; }
-    if (s.task === 'service' && o) { s.state = 'work'; s.timer = 3; return; }
+    const near = o && Math.floor(s.x) >= o.x - 1 && Math.floor(s.x) <= o.x + o.w && Math.floor(s.y) >= o.y - 1 && Math.floor(s.y) <= o.y + o.h;
+    const approach = (timer) => { s.stage = [s.x, s.y]; s.dest = [Util.clamp(s.x, o.x - 0.35, o.x + o.w + 0.35), Util.clamp(s.y, o.y - 0.35, o.y + o.h + 0.35)]; s.pendingTimer = timer; s.returning = false; s.state = 'walkfree'; };
+    if (s.task === 'clean' && o) { if (!near) { approach(4); return; } s.state = 'work'; s.timer = 4; s.hidden = DATA.items[o.type].indoor; return; }
+    if (s.task === 'repair' && o) { if (!o.broken) { s.state = 'idle'; s.timer = 0.2; return; } if (!near) { approach(6); return; } s.state = 'work'; s.timer = 6; return; }
+    if (s.task === 'service' && o) { if (!near) { approach(3); return; } s.state = 'work'; s.timer = 3; return; }
     if (s.task === 'tend' && o) { s.stage = [s.x, s.y]; s.dest = [o.x + o.w / 2 + 0.2, o.y + o.h + 0.35]; if (!World.isOwned(Math.floor(s.dest[0]), Math.floor(s.dest[1]))) s.dest = [o.x + o.w / 2, o.y - 0.35]; s.returning = false; s.state = 'walkfree'; return; }
     if (s.task === 'perform') { s.state = 'work'; s.timer = 6; return; }
     if (s.task === 'campfire') { s.state = 'work'; s.timer = 30; return; }
@@ -158,11 +160,11 @@ const Staff = {
     else if (s.task === 'tend') {
       // alles in de buurt in één keer verzorgen
       for (const ob of World.objects.values()) { const d = DATA.items[ob.type]; if (!d.care) continue; if (Math.abs(ob.x + ob.w / 2 - s.x) <= 2.5 && Math.abs(ob.y + ob.h / 2 - s.y) <= 2.5) { if (World.careOf(ob) < 100) s.tasksDone++; ob.care = 100; } }
-      this.releaseClaims(s);
-      s.task = null; s.target = 0; s.returning = true; s.dest = s.stage ? [s.stage[0], s.stage[1]] : null; s.state = s.dest ? 'walkfree' : 'idle'; s.timer = 0.3; return;
     }
     this.releaseClaims(s);
-    s.task = null; s.target = 0; s.state = 'idle'; s.timer = 0.3;
+    s.task = null; s.target = 0;
+    if (s.stage) { s.dest = [s.stage[0], s.stage[1]]; s.stage = null; s.returning = true; s.state = 'walkfree'; } // terug naar het pad
+    else { s.state = 'idle'; s.timer = 0.3; }
   },
   statusText(s) {
     const o = s.target ? World.objects.get(s.target) : null, n = o ? DATA.items[o.type].name.toLowerCase() : '';

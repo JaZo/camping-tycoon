@@ -8,6 +8,50 @@ window.runSelfTest = function () {
   try {
     const ex = World.entrance.x, ey = World.entrance.y, Y = y => ey - (39 - y); // oude testcoördinaten (kaart 40 hoog) naar relatief t.o.v. de ingang
     const path = DATA.items.grindpad;
+    if (params.get('scenario') === 'groot') {
+      // schaaltest: honderden plekken in een raster met voorzieningen verspreid, zoals spelers met grote campings
+      Game.money = 1e8; Game.buyLand('n'); Game.buyLand('n'); Game.money = 1e8;
+      const ow = World.owned, gx0 = ow.x0 + 1, gx1 = ow.x1 - 2, gy0 = ow.y0 + 2;
+      const layG = (x, y) => { const o = World.objAt(x, y); if (o) Game.demolishObject(o); if (World.terrain[World.idx(x, y)] === 2) World.setTerrain(x, y, 0); Game.build(path, x, y); };
+      const putG = (id, x, y) => { const d = DATA.items[id]; for (let dy = 0; dy < d.h; dy++) for (let dx = 0; dx < d.w; dx++) { if (!World.inb(x + dx, y + dy)) return false; const o = World.objAt(x + dx, y + dy); if (o) Game.demolishObject(o); if (World.terrain[World.idx(x + dx, y + dy)] === 2) World.setTerrain(x + dx, y + dy, 0); } return !!Game.build(d, x, y); };
+      for (let y = ey; y >= gy0; y--) layG(ex, y);
+      putG('receptie', ex + 1, ey - 3); putG('parkeerplaats', ex - 3, ey - 3);
+      let row = 0;
+      for (let y = gy0 + 2; y <= ey - 6; y += 5, row++) {
+        for (let x = gx0; x <= gx1; x++) layG(x, y);
+        for (let x = gx0; x <= gx1; x += 8) putG('lantaarn', x, y);
+        let slot = 0;
+        for (let x = gx0; x + 1 <= gx1; x += 2, slot++) {
+          if (Math.abs(x - ex) <= 1) continue;
+          const k = (slot + row * 3) % 12;
+          if (k === 0) { putG('sanitairgebouw', x, y + 1); x += 2; continue; }
+          if (k === 4) { putG(row % 2 ? 'snackbar' : 'bakker', x, y + 1); putG('prullenbak', x, y); continue; }
+          if (k === 8 && row % 3 === 0) { putG(['speeltuin', 'trampoline', 'volleybalveld', 'midgetgolf', 'jeudeboules', 'tafeltennis', 'kampvuurplaats', 'dierenweide'][(slot / 4 | 0) % 8], x, y + 1); continue; }
+          if (k === 8 && row % 3 === 1) { putG(['restaurant', 'winkeltje', 'pizzeria', 'recreatiezaal', 'ijssalon', 'toiletunit'][(slot / 4 | 0) % 6], x, y + 1); x += 2; continue; }
+          putG(k % 3 === 1 ? 'caravanplek' : 'tentplek', x, y + 1);
+          if (y - 2 > gy0) putG(k % 3 === 2 ? 'caravanplek' : 'tentplek', x, y - 2);
+        }
+      }
+      for (let i = 0; i < 10; i++) Staff.hire('schoonmaker'); for (let i = 0; i < 4; i++) Staff.hire('monteur'); for (let i = 0; i < 4; i++) Staff.hire('tuinman'); for (let i = 0; i < 3; i++) Staff.hire('animator');
+      let cnt = {}; for (const o of World.objects.values()) { const d = DATA.items[o.type]; if (d.kind === 'spot' || d.kind === 'facility') cnt[o.type] = (cnt[o.type] || 0) + 1; }
+      log('groot-scenario gebouwd', JSON.stringify(cnt), 'eigendom', World.ownedW() + 'x' + World.ownedH());
+      Game.money = 200000;
+      const t0 = performance.now();
+      for (let d = 0; d < days; d++) for (let s = 0; s < DATA.DAY_SECONDS; s += 0.05) Game.step(0.05);
+      log('na', days, 'dagen in', Math.round(performance.now() - t0), 'ms');
+      const st = Game.stats, gs = [...Guests.guests.values()];
+      const hist = [0, 0, 0, 0, 0]; let needsum = { hunger: 0, hygiene: 0, fun: 0, energy: 0 }; const states = {};
+      for (const g of gs) { hist[Math.min(4, Math.floor(g.happy / 20))]++; for (const k in needsum) needsum[k] += g.needs[k]; states[g.state] = (states[g.state] || 0) + 1; }
+      log('gasten', gs.size || gs.length, 'tevredenheid-histogram (0-20,20-40,...)', JSON.stringify(hist), 'gem. behoeften', JSON.stringify(Object.fromEntries(Object.entries(needsum).map(([k, v]) => [k, Math.round(v / Math.max(1, gs.length))]))), 'staten', JSON.stringify(states));
+      log('rating', Math.round(Econ.rating), 'vertrokken', st.departed, 'blij', st.happyDepartures, 'vol', st.turnedAwayFull, 'rij', st.queueGiveUps, 'kapot', st.breakdowns);
+      log('beslissingen', JSON.stringify(st.dec), 'gebruik', JSON.stringify(st.uses));
+      const cmp = {}; for (const g of gs) for (const k in (g.complaints || {})) cmp[k] = (cmp[k] || 0) + g.complaints[k]; log('klachten nu', JSON.stringify(cmp));
+      let full = 0, uses = 0; for (const o of World.objects.values()) { full += o.fullYesterday || 0; uses += o.usesYesterday || 0; } log('gisteren bezoeken', uses, 'vol', full);
+      log('advies', JSON.stringify(UI.adviceList()));
+      log('vertrekken', JSON.stringify((st.departLog || []).slice(0, 6)));
+      Render.draw(Game.time, 0.016); Game.speed = 0; UI.updateHud();
+      log('errors', JSON.stringify(errors)); log('DONE'); return;
+    }
     if (params.get('scenario') === 'start') {
       // realistische start: standaard kapitaal, bescheiden camping
       const lay0 = (x, y) => { const o = World.objAt(x, y); if (o) Game.demolishObject(o); if (World.terrain[World.idx(x, y)] === 2) World.setTerrain(x, y, 0); Game.build(path, x, y); };
@@ -145,6 +189,8 @@ window.runSelfTest = function () {
         UI.toggleFullscreen(); log('fullscreen-knop zonder fout', true);
         UI.openCategory('slopen'); const tree = [...World.objects.values()].find(o => DATA.items[o.type].kind === 'deco'); if (tree) { const [tx2, ty2] = Render.tileToScreen(tree.x + 0.5, tree.y + 0.5); ev('mousedown', tx2, ty2); wev('mouseup', tx2, ty2); log('tree removed', !World.objects.has(tree.id)); }
         const bld = World.listByType('wasserette')[0]; if (bld) { const [bx2, by2] = Render.tileToScreen(bld.x + 0.5, bld.y + 0.5); ev('mousedown', bx2, by2); wev('mouseup', bx2, by2); log('sloop vraagt bevestiging', !document.getElementById('confirm').classList.contains('hidden') && World.objects.has(bld.id)); document.getElementById('confirm-no').click(); log('geannuleerd, staat er nog', World.objects.has(bld.id)); ev('mousedown', bx2, by2); wev('mouseup', bx2, by2); document.getElementById('confirm-yes').click(); log('bevestigd, gesloopt', !World.objects.has(bld.id)); }
+        const occ = [...World.objects.values()].find(o => DATA.items[o.type].kind === 'spot' && o.occupant); if (occ) { const before = [...Guests.guests.values()].filter(g => g.insideObj === occ.id && g.state !== 'walk').length; const nx = occ.x, ny = occ.y; Game.money = 1e6; const ok = (() => { UI.startMove(occ); const r = Game.moveObject(occ, nx, ny, occ.mirror); UI.moving = null; UI.setTool(null); return r; })(); log('bezette plek verplaatst', ok, 'gasten mee', [...Guests.guests.values()].filter(g => g.insideObj === occ.id && g.state !== 'walk').length === before, 'bezet gebleven', !!occ.occupant); }
+        const gp = [...World.objects.values()].find(o => o.type === 'trampoline'); log('trampoline bereikbaar via gras', gp ? World.isReachable(gp) : 'geen');
         const bld2 = World.listByType('fitness')[0]; if (bld2) { Game.demolishAt(bld2.x, bld2.y, true); log('slepen over gebouw doet niets', World.objects.has(bld2.id) && document.getElementById('confirm').classList.contains('hidden')); }
         key('Escape');
         const stf = [...Staff.list.values()][0]; UI.select({ kind: 'staff', id: stf.id }); UI.updateInfo(); document.getElementById('info-fire').click(); log('ontslaan vraagt bevestiging', !document.getElementById('confirm').classList.contains('hidden') && Staff.list.has(stf.id)); document.getElementById('confirm-no').click(); UI.select(null);

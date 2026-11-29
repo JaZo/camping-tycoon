@@ -310,6 +310,7 @@ DATA.thoughts = {
   campfire: ['Gezellig bij het vuur.', 'Marshmallows!'],
   wait: ['Wachten, wachten...'],
   bin: ['Afval netjes weggegooid.', 'Even naar de prullenbak.'],
+  cook: ['Lekker gekookt bij de tent.', 'Zelf koken op de camping, heerlijk.', 'Pannetje op het gasstel.'],
   overgrown: ['Het gras staat hier wel hoog.', 'Deze plek kan wel wat onderhoud gebruiken.', 'Wat een verwilderde boel.'],
   service: ['Fijn, grijswater geloosd en water getankt.'],
   noservice: ['Waar kan ik mijn grijswater kwijt?', 'Geen servicepunt voor de camper...'],

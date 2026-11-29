@@ -173,16 +173,23 @@ const Game = {
     const def = DATA.items[o.type]; const c = World.canPlace(def, x, y, mirror);
     if (!c.ok) { UI.notify(c.reason, 'warn'); return false; }
     World.placeExisting(o, x, y, mirror);
+    this.relocateGuests(o);
     if (c.warn) UI.notify(def.name + ' verplaatst, maar ' + c.warn.toLowerCase() + '.', 'warn');
     return true;
   },
+  // gasten die op/in het object zijn (thuis op hun plek) mee laten verhuizen
+  relocateGuests(o) {
+    for (const g of Guests.guests.values()) {
+      if (g.insideObj !== o.id) continue;
+      if (g.state === 'home' || g.state === 'sleep' || g.state === 'idle') { const p = World.randomZonePoint(o); g.x = p[0]; g.y = p[1]; g.dest = null; g.route = null; }
+    }
+  },
   rotateObject(o) {
     const def = DATA.items[o.type]; if (!UI.canMirror(def)) return false;
-    if (o.occupant) { UI.notify('Er staan nog gasten op deze plek.', 'warn'); return false; }
     for (const gid of [...o.users]) { const g = Guests.guests.get(gid); if (g) Guests.finishUse(g, true); }
-    const old = !!o.mirror; World.remove(o);
+    const old = !!o.mirror; World.lift(o);
     const c = World.canPlace(def, o.x, o.y, !old);
-    if (c.ok) { World.placeExisting(o, o.x, o.y, !old); return true; }
+    if (c.ok) { World.placeExisting(o, o.x, o.y, !old); this.relocateGuests(o); return true; }
     World.placeExisting(o, o.x, o.y, old); UI.notify('Gedraaid past het hier niet: ' + c.reason.toLowerCase() + '. Verplaats het object eerst.', 'warn'); return false;
   },
   buyLand(dir) {

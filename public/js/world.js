@@ -89,10 +89,11 @@ const World = {
       if (this.isEntrance(tx, ty)) return { ok: false, reason: 'Niet op de ingang' };
     }
     if (def.kind === 'facility' || def.kind === 'spot') {
-      if (!this.adjacentToPath(x, y, w, h)) return { ok: true, warn: 'Grenst niet aan een pad: onbereikbaar' };
+      if (!this.adjacentToPath(x, y, w, h)) { if (this.grassAccess(def) && this.stagingTile({ x, y, w, h })) return { ok: true }; return { ok: true, warn: this.grassAccess(def) ? 'Geen pad binnen 4 tegels: onbereikbaar' : 'Grenst niet aan een pad: onbereikbaar' }; }
     }
     return { ok: true };
   },
+  grassAccess(def) { return !!def.style && ['inside', 'swim', 'bounce', 'around', 'sit'].includes(def.style); },
   adjacentToPath(x, y, w, h) {
     for (let dx = 0; dx < w; dx++) { if (this.hasPath(x + dx, y - 1) || this.hasPath(x + dx, y + h)) return true; }
     for (let dy = 0; dy < h; dy++) { if (this.hasPath(x - 1, y + dy) || this.hasPath(x + w, y + dy)) return true; }
@@ -115,7 +116,7 @@ const World = {
     this.objects.set(o.id, o);
     for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) this.obj[this.idx(x + dx, y + dy)] = o.id;
     if (def.id === 'slagboom') o.variant = (this.hasPath(x, y - 1) || this.hasPath(x, y + 1)) && !(this.hasPath(x - 1, y) || this.hasPath(x + 1, y)) ? 1 : 0;
-    o._doors = null; o._doorsV = -1; this.pathVersion++;
+    o._doors = null; o._doorsV = -1; o._lifted = false; this.pathVersion++;
     return o;
   },
   // aan welke rand van het pad staat een padobject? 0 midden, 1 v0 (boven-rechts), 2 v1 (onder-links), 3 u0 (boven-links), 4 u1 (onder-rechts)
@@ -138,6 +139,11 @@ const World = {
     const r = this.landStrip(dir); if (!r) return false;
     const o = this.owned; this.owned = { x0: Math.min(o.x0, r.x0), y0: Math.min(o.y0, r.y0), x1: Math.max(o.x1, r.x1), y1: Math.max(o.y1, r.y1) };
     this.pathVersion++; return true;
+  },
+  // object tijdelijk uit het raster halen (verplaatsen/draaien); het blijft in de objectenlijst bestaan
+  lift(o) {
+    for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) { const i = this.idx(o.x + dx, o.y + dy); if (this.obj[i] === o.id) this.obj[i] = 0; }
+    o._lifted = true; this.pathVersion++;
   },
   remove(o) {
     for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) { const i = this.idx(o.x + dx, o.y + dy); if (this.obj[i] === o.id) this.obj[i] = 0; }
@@ -174,6 +180,8 @@ const World = {
     if ((def.onPath || def.kind === 'pathobj') && this.path[this.idx(o.x, o.y)]) add(o.x, o.y);
     for (let dx = 0; dx < o.w; dx++) { add(o.x + dx, o.y - 1); add(o.x + dx, o.y + o.h); }
     for (let dy = 0; dy < o.h; dy++) { add(o.x - 1, o.y + dy); add(o.x + o.w, o.y + dy); }
+    // buitenvoorzieningen (speeltuin, bankje, kampvuur...) mogen midden op een veld staan: gasten lopen tot 4 tegels over het gras
+    if (!res.length && this.grassAccess(def)) { const st = this.stagingTile(o); if (st) res.push(st); }
     o._doors = res; o._doorsV = this.pathVersion;
     return res;
   },

@@ -103,6 +103,7 @@ const Render = {
     const D = this.drawables; D.length = 0;
     const evening = Game.isEvening() || this.darkness() > 0;
     for (const o of World.objects.values()) {
+      if (o._lifted) continue;
       const sx = (o.x - o.y) * 32, sy = (o.x + o.y) * 16;
       if (sx < left - 100 || sx > right + 100 || sy < top - 40 || sy > bottom + 120) continue;
       o._key = FLAT_TYPES.has(o.type) ? o.x + o.y + 0.5 : o.x + o.y + o.w + o.h;
@@ -169,6 +170,7 @@ const Render = {
   },
   drawStatusIcons(c) {
     for (const o of World.objects.values()) {
+      if (o._lifted) continue;
       const d = DATA.items[o.type];
       let icon = null, col = null;
       if (o.broken) { icon = '!'; col = '#e74c3c'; }

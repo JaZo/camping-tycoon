@@ -21,13 +21,13 @@ Het spel wordt elke minuut automatisch in de browser opgeslagen (localStorage). 
 - **Dieren**: geiten, schapen, kippen, koeien, pony's, konijnen en eenden lopen (of zwemmen) vrij rond.
 - **Personeel**: schoonmakers (zwerfafval en sanitair, met instelbare focus), onderhoudsmonteurs (reparaties en preventief onderhoud), tuinmannen (maaien staplekken en verzorgen bloemen, heggen en bomen; zonder tuinman verwildert het terrein langzaam en telt het groen minder mee) en animatiemedewerkers (vermaak, 's avonds bij het kampvuur).
 - **Terrein**: gras, zand en water om zelf een vijver of strandje te maken, en stroken grond bijkopen om het terrein uit te breiden.
-- **Bouwen**: objecten draaien (R) en verplaatsen via het infopaneel; op touchschermen tik je eerst om te mikken en bevestig je met *Plaatsen*.
+- **Bouwen**: objecten draaien (R) en verplaatsen via het infopaneel (ook een bezette staplek: de gasten verhuizen mee); op touchschermen tik je eerst om te mikken en bevestig je met *Plaatsen*. Buitenvoorzieningen (speeltuin, trampoline, bankjes, kampvuur...) mogen midden op een veld staan: gasten lopen tot vier tegels over het gras. Gebouwen en staplekken moeten aan een pad grenzen.
 - **Meerdere campings**: vier opslagslots, één camping tegelijk actief.
 
 ## Simulatie
 
 - Gezelschappen (gezinnen, stellen, vriendengroepen, senioren) komen aan met een eigen wens (tent, caravan, hut...), checken in bij de receptie en blijven een aantal nachten.
-- Iedere gast heeft behoeften (honger, hygiëne, vermaak, vermoeidheid), een tevredenheid en gedachten die je kunt bekijken door op de gast te klikken.
+- Iedere gast heeft behoeften (honger, hygiëne, vermaak, vermoeidheid), een tevredenheid en gedachten die je kunt bekijken door op de gast te klikken. Gasten mijden volle voorzieningen, zoeken vermaak alleen in de buurt en ontspannen anders bij hun tent, en koken boodschappen van de winkel of brood van de bakker thuis op.
 - Seizoenen en weer: hoogseizoen in de zomer, regen, sneeuw in de winter, dag en nacht met lantaarnlicht.
 - Voorzieningen slijten, gaan af en toe kapot en worden vies. Een onderhoudsmonteur repareert ze; zonder monteur komt na drie dagen een dure externe reparateur. Gasten laten afval slingeren.
 - Vertrekkende gezelschappen laten weten waarover ze ontevreden waren (in de melding en in het Gasten-paneel onder *Laatste vertrekken*). Het Gasten-paneel opent met een **advieslijst** die knelpunten benoemt: te lange loopafstanden, te weinig capaciteit, verwilderde plekken, kapotte of vieze voorzieningen, winter zonder overdekte attracties, donkere paden.

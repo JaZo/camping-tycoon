@@ -2,13 +2,13 @@
 // ---------------------------------------------------------------------------
 // Gasten en gezelschappen
 // ---------------------------------------------------------------------------
-const NEED_RATE = { hunger: 75, hygiene: 60, fun: 80, energy: 80 }; // per dag
+const NEED_RATE = { hunger: 65, hygiene: 55, fun: 80, energy: 80 }; // per dag
 const COMPLAINT_WEIGHT = { nofood: 3, nohygiene: 3, nofun: 3, broken: 3, full: 2, dirtyfac: 3, litter: 2, pricey: 2, wait: 1, hungry: 1, dirty: 1, bored: 1, tired: 0.5, dark: 1, rain: 0.5 };
 const NEED_PENALTY = { hunger: 0.4, hygiene: 0.4, fun: 0.2, energy: 0.1 }; // tevredenheidsverlies per seconde bij behoefte 100
-const THRESH = { hunger: 55, hygiene: 60, fun: 50, energy: 75 };
+const THRESH = { hunger: 55, hygiene: 60, fun: 55, energy: 75 };
 const SERVICE = { hunger: 'food', hygiene: 'hygiene', fun: 'fun' };
 const NEED_NAME = { hunger: 'Honger', hygiene: 'Hygiëne', fun: 'Vermaak', energy: 'Vermoeidheid' };
-const WALK_SPEED = 2.6;
+const WALK_SPEED = 2.8;
 
 const Guests = {
   parties: new Map(), guests: new Map(), nextId: 1,
@@ -198,7 +198,11 @@ const Guests = {
       const o = World.objects.get(g.goalObj);
       if (!o || o.broken || !o.open) { if (o && o.broken) { this.think(g, 'broken', DATA.items[o.type].name); g.happy -= 3; } this.decide(g); return; }
       const def = DATA.items[o.type];
-      if (o.users.length >= def.capacity) { o.fullHits = (o.fullHits || 0) + 1; g.state = 'wait'; g.timer = 10; g.walking = false; this.think(g, 'wait'); return; }
+      if (o.users.length >= def.capacity) {
+        o.fullHits = (o.fullHits || 0) + 1;
+        if (o.users.length >= def.capacity + 1) { this.avoidFacility(g, o); this.think(g, 'full', def.name.toLowerCase()); g.happy -= 1; this.decide(g); return; } // echt vol: meteen iets anders
+        g.state = 'wait'; g.timer = 8; g.walking = false; this.think(g, 'wait'); return;
+      }
       this.enter(g, o, g.need);
       return;
     }
@@ -256,7 +260,7 @@ const Guests = {
       if (def.sunBonus && Game.weather === 'zon') bonus += 3;
       if (def.rainBonus && Game.weather === 'regen') bonus += 3;
       g.happy += bonus;
-      if (def.service === 'food') { this.think(g, 'goodfood'); g.trash = !!(o.type === 'snackbar' || Util.chance(0.5)); g.item = o.type === 'winkeltje' ? 'tas' : 'eten'; g.itemTimer = 8; }
+      if (def.service === 'food') { this.think(g, 'goodfood'); g.trash = !!(o.type === 'snackbar' || Util.chance(0.5)); g.item = o.type === 'winkeltje' ? 'tas' : 'eten'; g.itemTimer = 8; if (o.type === 'winkeltje') g.groceries = (g.groceries || 0) + 2; else if (o.type === 'bakker') g.groceries = (g.groceries || 0) + 1; }
       else if (def.service === 'hygiene') this.think(g, 'goodhyg');
       else if (def.service === 'fun') { if (o.type === 'zwembad') this.think(g, 'swim'); else if (o.type === 'dierenweide') this.think(g, 'animals'); else if (o.type === 'kampvuurplaats') this.think(g, 'campfire'); else this.think(g, 'goodfun'); }
     }
@@ -280,6 +284,7 @@ const Guests = {
       const def = DATA.items[o.type];
       if (def.service !== service || o.broken || !o.open) continue;
       if (o.users.length >= def.capacity + 2) continue;
+      if (g.avoid && g.avoid[o.id] > Game.time) continue; // onlangs vol aangetroffen
       if (def.evening && !evening) continue;
       if (def.noRain && rain) continue; if (def.noWinter && winter) continue;
       if (def.outdoor && rain && !def.rainBonus && Util.hash2(o.id, Game.day) < 0.6) continue;
@@ -287,10 +292,11 @@ const Guests = {
       const doors = World.doorTiles(o); if (!doors.length) continue;
       let dd = 1e9; for (const t of doors) { const v = dist[World.idx(t[0], t[1])]; if (v >= 0 && v < dd) dd = v; }
       if (dd >= 1e9) continue;
+      if (service === 'fun' && dd > 25 && g.needs.fun < 90) continue; // vermaak ver weg: liever ontspannen bij de tent
       let score = pref * (def.quality || 1) / (1 + dd / 10) * Util.rand(0.75, 1.25);
       if (def.feeKey) { const ratio = Game.fees[def.feeKey] / DATA.defaultFees[def.feeKey]; score *= Util.clamp(1.5 - ratio * 0.5, 0.15, 1.1); if (p.type === 'jongeren' && ratio > 1) score *= 0.8; }
       if (def.dirtRate && o.dirt > 70) score *= 0.6;
-      if (o.users.length >= def.capacity) score *= 0.5;
+      if (o.users.length >= def.capacity) score *= 0.25;
       if (def.rainBonus && rain) score *= 1.8;
       if (def.sunBonus && Game.weather === 'zon') score *= 1.4;
       if (def.evening && evening) score *= 1.6;
@@ -312,6 +318,10 @@ const Guests = {
         if (g.insideObj === p.spot && g.state !== 'walk' && !this.onPath(g)) { g.state = 'home'; g.timer = Util.rand(5, 10); return; }
         const b = this.findFacility(g, 'rest');
         if (b && Util.chance(0.5)) { g.need = 'energy'; this.startTrip(g, 'facility', b); return; }
+        this.startTrip(g, 'home'); return;
+      }
+      if (need === 'hunger' && g.groceries > 0) { // boodschappen in huis: koken bij de tent
+        if (g.insideObj === p.spot && !this.onPath(g)) { g.groceries--; g.needs.hunger = Math.max(0, g.needs.hunger - 70); g.happy = Math.min(100, g.happy + 6); this.think(g, 'cook'); g.item = 'eten'; g.itemTimer = 6; g.state = 'home'; g.timer = 6; return; }
         this.startTrip(g, 'home'); return;
       }
       const f = this.findFacility(g, SERVICE[need]);
@@ -387,9 +397,9 @@ const Guests = {
         let r = NEED_RATE[k] / DATA.DAY_SECONDS * (pt.needMul[k] || 1);
         if (g.kid) r *= k === 'fun' ? 1.2 : k === 'hygiene' ? 0.7 : 1;
         if (k === 'energy' && g.state === 'home') r = -12; // uitrusten
-        if (k === 'fun') { if (g.state === 'home') r = -(0.6 + Math.max(0, p.ambience) * 2.5); else if (g.state === 'walk' && g.goal === 'wander') r = -0.5; } // relaxen bij de tent en rondwandelen is ook vakantie
+        if (k === 'fun') { if (g.state === 'home') r = -(1.0 + Math.max(0, p.ambience) * 2.5); else if (g.state === 'walk' && g.goal === 'wander') r = -0.5; } // relaxen bij de tent en rondwandelen is ook vakantie
         g.needs[k] = Util.clamp(g.needs[k] + r * dt, 0, 100);
-        if (g.needs[k] > 80 && !p.leaving) g.happy -= (g.needs[k] - 80) / 20 * NEED_PENALTY[k] * dt;
+        if (g.needs[k] > 80 && !p.leaving) g.happy -= (g.needs[k] - 80) / 20 * NEED_PENALTY[k] * (this.pursuing(g, k) ? 0.5 : 1) * dt;
       }
       if (g.needs.hunger > 92 && !this.pursuing(g, 'hunger')) this.think(g, 'hungry'); if (g.needs.hygiene > 92 && !this.pursuing(g, 'hygiene')) this.think(g, 'dirty'); if (g.needs.fun > 92 && !this.pursuing(g, 'fun')) this.think(g, 'bored'); if (g.needs.energy > 90) this.think(g, 'tired');
       if (Game.weather === 'regen' && !g.hidden) { g.happy -= 0.06 * dt; if (Util.chance(dt * 0.02)) this.think(g, 'rain'); }
@@ -433,7 +443,7 @@ const Guests = {
         if (!o || o.broken) { this.decide(g); break; }
         if (o.users.length < DATA.items[o.type].capacity) { this.enter(g, o, g.need); break; }
         g.timer -= dt;
-        if (g.timer <= 0) { g.happy -= 4; this.think(g, 'full', DATA.items[o.type].name.toLowerCase()); Game.stats.queueGiveUps++; g.state = 'idle'; g.timer = 0.5; }
+        if (g.timer <= 0) { g.happy -= 2; this.avoidFacility(g, o); this.think(g, 'full', DATA.items[o.type].name.toLowerCase()); Game.stats.queueGiveUps++; g.state = 'idle'; g.timer = 0.5; }
         break;
       }
       case 'sleep': {
@@ -453,6 +463,7 @@ const Guests = {
       }
     }
   },
+  avoidFacility(g, o) { g.avoid = g.avoid || {}; g.avoid[o.id] = Game.time + 90; },
   // is de gast al bezig deze behoefte te vervullen (onderweg, in de rij of binnen)?
   pursuing(g, need) { return g.need === need && (g.state === 'use' || g.state === 'wait' || (g.state === 'walk' && g.goal === 'facility')); },
   maybeIdleThink(g, p) {
@@ -469,7 +480,7 @@ const Guests = {
       else if (Util.chance(p.type === 'jongeren' ? 0.15 : 0.05)) { if (World.path[i] && World.litter[i] < 6) World.litter[i]++; g.trash = false; }
     }
     if (World.litter[i] >= 2) { g.happy -= 0.8; this.think(g, 'litter'); }
-    if (Game.isNight() && !World.lampNear(tx, ty, 3)) { g.happy -= 0.15; if (Util.chance(0.3)) this.think(g, 'dark'); }
+    if (Game.isNight() && !World.lampNear(tx, ty, 3)) { g.happy -= 0.08; if (Util.chance(0.3)) this.think(g, 'dark'); }
     // dieren in de buurt
     for (const a of Animals.list.values()) { if (Math.abs(a.x - g.x) < 2 && Math.abs(a.y - g.y) < 2) { g.needs.fun = Math.max(0, g.needs.fun - (g.kid ? 6 : 2)); g.happy += 0.3; this.think(g, 'animals'); break; } }
   },

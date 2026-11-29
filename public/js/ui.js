@@ -32,6 +32,9 @@ const UI = {
     this.$('hud-rating').onclick = () => this.openModal('Gasten', b => this.guestsPanel(b));
     this.$('minimap').onclick = e => { const r = this.$('minimap').getBoundingClientRect(); const s = this.$('minimap').width / World.W; const tx = (e.clientX - r.left) / r.width * this.$('minimap').width / s, ty = (e.clientY - r.top) / r.height * this.$('minimap').height / s; const [wx, wy] = Render.tileToWorld(tx, ty); Render.cam.x = wx; Render.cam.y = wy; };
     this.bindInput();
+    // meldingen altijd onder de HUD, ook als die over twee rijen loopt
+    const placeToasts = () => { this.$('toasts').style.top = (this.$('hud').getBoundingClientRect().bottom + 6) + 'px'; };
+    placeToasts(); window.addEventListener('resize', placeToasts); if (window.ResizeObserver) new ResizeObserver(placeToasts).observe(this.$('hud'));
   },
 
   // ---- bevestigingsdialoog (geen browser-confirm: die pauzeert het spel en verbergt de preview) ----
@@ -158,10 +161,9 @@ const UI = {
   // ---- verplaatsen ----
   startMove(o) {
     const def = DATA.items[o.type];
-    if (o.occupant) { this.notify('Er staan nog gasten op deze plek. Wacht tot ze vertrokken zijn.', 'warn'); return; }
     for (const gid of [...o.users]) { const g = Guests.guests.get(gid); if (g) Guests.finishUse(g, true); }
-    for (const g of Guests.guests.values()) if (g.insideObj === o.id) g.insideObj = 0;
-    World.remove(o);
+    if (!o.occupant) for (const g of Guests.guests.values()) if (g.insideObj === o.id) g.insideObj = 0;
+    World.lift(o); // uit het raster, maar blijft bestaan (gasten op een bezette plek verhuizen mee)
     this.moving = o; this.select(null);
     this.setTool(def, true); this.toolMirror = !!o.mirror; this.renderHint();
     Render.hover = [o.x, o.y];
@@ -201,7 +203,7 @@ const UI = {
         if (d.upkeep) html += '<div class="row"><span>Onderhoud</span><b>' + Util.euro(d.upkeep) + '/dag</b></div>';
         if (d.service && d.service !== 'checkin') html += '<button class="small" id="info-toggle">' + (o.open ? 'Sluiten' : 'Openen') + '</button>';
       }
-      if (!o.occupant) { html += '<button class="small" id="info-move">Verplaatsen</button>'; if (this.canMirror(d)) html += '<button class="small" id="info-rotate">↻ Draaien</button>'; }
+      html += '<button class="small" id="info-move">Verplaatsen</button>'; if (this.canMirror(d)) html += '<button class="small" id="info-rotate">↻ Draaien</button>';
       html += '<button class="small danger" id="info-demolish">Slopen (' + Util.euro(Math.floor((d.cost || 0) * 0.5)) + ' terug)</button>';
     } else if (s.kind === 'guest') {
       const g = Guests.guests.get(s.id); if (!g) { this.select(null); return; }
