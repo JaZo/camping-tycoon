@@ -5,6 +5,27 @@ window.runSelfTest = function () {
   const log = (...a) => console.log('[SELFTEST]', ...a);
   const errors = [];
   window.addEventListener('error', e => { errors.push(e.message + ' @' + e.filename + ':' + e.lineno); });
+  const perf = () => {
+    // prestatiemeting: ms per frame (tekenen) en per simulatiestap, met onderdelen uitgeschakeld om te zien waar de tijd zit
+    const measure = (fn, n) => { const t0 = performance.now(); for (let i = 0; i < n; i++) fn(); return +((performance.now() - t0) / n).toFixed(2); };
+    const draw = () => Render.draw(Game.time, 0.016);
+    const res = { gasten: Guests.guests.size, objecten: World.objects.size, canvas: Render.canvas.width + 'x' + Render.canvas.height, dpr: Render.dpr };
+    const z0 = Render.cam.zoom, t0 = Game.t, w0 = Game.weather; Game.t = 0.5; Game.weather = 'zon'; Render.cam.zoom = 1; UI.tool = null;
+    draw(); res['draw z1'] = measure(draw, 40);
+    Render.cam.zoom = 0.6; draw(); res['draw z0.6'] = measure(draw, 40); Render.cam.zoom = 1;
+    Game.t = 0.1; res['draw nacht'] = measure(draw, 40); Game.t = 0.5;
+    Game.weather = 'regen'; res['draw regen'] = measure(draw, 40); Game.weather = 'zon';
+    const keep = { g: Guests.guests, s: Staff.list, a: Animals.list, o: World.objects };
+    Guests.guests = new Map(); Staff.list = new Map(); Animals.list = new Map(); res['draw zonder entiteiten'] = measure(draw, 40);
+    const mini0 = Render.drawMinimap; Render.drawMinimap = () => {}; World.objects = new Map(); res['draw alleen grond'] = measure(draw, 40); Render.drawMinimap = mini0;
+    Guests.guests = keep.g; Staff.list = keep.s; Animals.list = keep.a; World.objects = keep.o;
+    const mini = Render.drawMinimap; Render.drawMinimap = () => {}; res['draw zonder minimap'] = measure(draw, 40); Render.drawMinimap = mini;
+    res['minimap'] = measure(() => Render.drawMinimap(), 10);
+    res['step'] = measure(() => Game.step(1 / 60), 600);
+    res['draw z1 opnieuw'] = measure(draw, 40); res['chunks'] = Render.chunks ? Render.chunks.size + '/' + Math.round(Render.chunkMem / 1048576) + 'MB' : '-';
+    Render.cam.zoom = z0; Game.t = t0; Game.weather = w0;
+    log('perf', JSON.stringify(res));
+  };
   try {
     const ex = World.entrance.x, ey = World.entrance.y, Y = y => ey - (39 - y); // oude testcoördinaten (kaart 40 hoog) naar relatief t.o.v. de ingang
     const path = DATA.items.grindpad;
@@ -50,7 +71,7 @@ window.runSelfTest = function () {
       log('advies', JSON.stringify(UI.adviceList()));
       log('vertrekken', JSON.stringify((st.departLog || []).slice(0, 6)));
       Render.draw(Game.time, 0.016); Game.speed = 0; UI.updateHud();
-      log('errors', JSON.stringify(errors)); log('DONE'); return;
+      if (params.get('perf')) perf(); log('errors', JSON.stringify(errors)); log('DONE'); return;
     }
     if (params.get('scenario') === 'start') {
       // realistische start: standaard kapitaal, bescheiden camping
@@ -73,7 +94,7 @@ window.runSelfTest = function () {
       let nd = { hunger: 0, hygiene: 0, fun: 0, energy: 0, happy: 0, n: 0 }; for (const g of Guests.guests.values()) { for (const k in g.needs) nd[k] += g.needs[k]; nd.happy += g.happy; nd.n++; } log('gem. behoeften', JSON.stringify(Object.fromEntries(Object.entries(nd).map(([k, v]) => [k, k === 'n' ? v : Math.round(v / Math.max(1, nd.n))]))));
       const cmp = {}; for (const g of Guests.guests.values()) for (const k in (g.complaints || {})) cmp[k] = (cmp[k] || 0) + g.complaints[k]; log('klachten nu', JSON.stringify(cmp));
       Render.draw(Game.time, 0.016); Game.speed = 0; UI.updateHud();
-      log('errors', JSON.stringify(errors)); log('DONE'); return;
+      if (params.get('perf')) perf(); log('errors', JSON.stringify(errors)); log('DONE'); return;
     }
     Game.money = 1e6;
     // hoofdpad omhoog + dwarspaden
@@ -135,6 +156,13 @@ window.runSelfTest = function () {
     log('bezetting per type', JSON.stringify(occ));
     { let n = 0, sum = 0, wild = 0; for (const o of World.objects.values()) { if (DATA.items[o.type].care) { n++; sum += World.careOf(o); if (World.careOf(o) < 40) wild++; } } const tm = [...Staff.list.values()].filter(s => s.role === 'tuinman'); log('verzorging gem.', Math.round(sum / Math.max(1, n)), 'verwilderd', wild, 'van', n, 'tuinman taken', JSON.stringify(tm.map(s => s.tasksDone + '/' + s.state + '/' + s.task))); }
     log('advies', JSON.stringify(UI.adviceList()));
+    if (Render.chunks) { // grondcache: blok wordt ongeldig bij pad/terrein-wijziging en daarna opnieuw gemaakt; stilstaand beeld geeft dezelfde handtekening
+      Render.draw(Game.time, 0.016); const n0 = Render.chunks.size, S = Render.groundScale();
+      const [ctx3, cty3] = Render.screenToTile(Render.W / 2, Render.H / 2); const tx = Math.floor(ctx3), ty = Math.floor(cty3), key = Math.floor(tx / 8) + ',' + Math.floor(ty / 8) + ',' + S + '|' + Sprites.season;
+      const had = Render.chunks.has(key); World.setTerrain(tx, ty, World.terrain[World.idx(tx, ty)]); const gone = !Render.chunks.has(key); Render.draw(Game.time, 0.016); const back = Render.chunks.has(key);
+      const sig1 = Render.viewSignature(), sig2 = Render.viewSignature(); Render.hover = [tx, ty]; const sig3 = Render.viewSignature();
+      log('grondcache', n0, 'blokken', Math.round(Render.chunkMem / 1048576) + 'MB', 'schaal', S, 'ongeldig na wijziging', had && gone, 'terug na tekenen', back, 'handtekening stabiel', sig1 === sig2, 'verandert bij hover', sig3 !== sig1, 'fps-doel', Game.targetFps());
+    }
     log('sanitair vervuiling', JSON.stringify([...World.objects.values()].filter(o => DATA.items[o.type].dirtRate).map(o => o.type + ':' + Math.round(o.dirt))), 'schoonmakers', JSON.stringify([...Staff.list.values()].filter(s => s.role === 'schoonmaker').map(s => s.focus + '/' + s.task)));
     log('ledger', JSON.stringify(Econ.ledger.cur), JSON.stringify(Econ.ledger.prev));
     log('breakdown', JSON.stringify(Econ.breakdown));
@@ -173,6 +201,7 @@ window.runSelfTest = function () {
     }
     if (params.get('panel') === 'gasten') UI.openModal('Gasten', b => UI.guestsPanel(b));
     if (params.get('panel') === 'fin') UI.openModal('Financiën', b => UI.financePanel(b));
+    if (params.get('panel') === 'menu') UI.openModal('Menu', b => UI.menuPanel(b));
     if (params.get('cat')) UI.openCategory(params.get('cat'));
     if (params.get('sel') === 'guest') { const g = Guests.guests.values().next().value; if (g) { UI.select({ kind: 'guest', id: g.id }); UI.centerOn(g); } }
     if (params.get('input')) {
@@ -234,6 +263,7 @@ window.runSelfTest = function () {
         log('input test ok');
       } catch (e) { log('INPUT EXCEPTION', e.message, e.stack.split('\n').slice(0, 3).join(' | ')); }
     }
+    if (params.get('perf')) perf();
     log('errors', JSON.stringify(errors));
     log('DONE');
   } catch (e) { console.log('[SELFTEST] EXCEPTION', e.message, e.stack); }

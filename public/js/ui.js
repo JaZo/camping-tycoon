@@ -51,6 +51,7 @@ const UI = {
 
   // ---- volledig scherm ----------------------------------------------------
   isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
+  isCoarse() { return !!(window.matchMedia && matchMedia('(pointer: coarse)').matches); }, // telefoon/tablet: primaire aanwijzer is een vinger
   isApple() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); },
   fullscreenTip() {
     return this.isApple()
@@ -247,16 +248,17 @@ const UI = {
     this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = 0.2; this.updateHud(); }
     this.infoTimer -= dt; if (this.infoTimer <= 0 && this.selected) { this.infoTimer = 0.6; if (!document.activeElement || document.activeElement.tagName !== 'BUTTON') this.updateInfo(); }
   },
+  setText(id, s) { const el = this.$(id); if (el.textContent !== s) el.textContent = s; }, // DOM alleen aanraken bij verandering (geen layout-werk per tik)
   updateHud() {
-    this.$('hud-name').textContent = Game.name;
-    const m = this.$('hud-money'); m.textContent = Util.euro(Game.money); m.classList.toggle('neg', Game.money < 0);
-    this.$('hud-date').textContent = Game.dateString();
-    this.$('hud-weather').textContent = (Game.weather === 'zon' ? '☀️' : Game.weather === 'bewolkt' ? '☁️' : Sprites.season === 'winter' ? '❄️' : '🌧️') + ' ' + Util.cap(DATA.seasonOf(Game.month));
-    this.$('hud-guests').textContent = '👥 ' + Guests.guests.size;
+    this.setText('hud-name', Game.name);
+    const m = this.$('hud-money'), ms = Util.euro(Game.money); if (m.textContent !== ms) m.textContent = ms; m.classList.toggle('neg', Game.money < 0);
+    this.setText('hud-date', Game.dateString());
+    this.setText('hud-weather', (Game.weather === 'zon' ? '☀️' : Game.weather === 'bewolkt' ? '☁️' : Sprites.season === 'winter' ? '❄️' : '🌧️') + ' ' + Util.cap(DATA.seasonOf(Game.month)));
+    this.setText('hud-guests', '👥 ' + Guests.guests.size);
     const st = Econ.stars(); let stars = ''; for (let i = 1; i <= 5; i++) stars += '<span class="' + (st >= i ? 'on' : st >= i - 0.5 ? 'half' : 'off') + '">★</span>';
-    this.$('hud-rating').innerHTML = '<span class="stars">' + stars + '</span> <small>' + Math.round(Econ.rating) + '</small>';
+    const rh = '<span class="stars">' + stars + '</span> <small>' + Math.round(Econ.rating) + '</small>'; if (this._ratingHtml !== rh) { this._ratingHtml = rh; this.$('hud-rating').innerHTML = rh; }
     ['btn-pause', 'btn-s1', 'btn-s2', 'btn-s3'].forEach((id, i) => this.$(id).classList.toggle('active', Game.speed === [0, 1, 2, 4][i]));
-    this.$('hud-clock').textContent = Game.clockString();
+    this.setText('hud-clock', Game.clockString());
   },
 
   // ---- modals -------------------------------------------------------------------
@@ -370,12 +372,15 @@ const UI = {
     b.innerHTML = '<div class="menu"><button id="m-save">💾 Opslaan (slot ' + Game.slot + ')</button><button id="m-campings">🏕️ Mijn campings (wisselen / nieuw)</button><button id="m-export">⬇️ Exporteren (bestand)</button><button id="m-import">⬆️ Importeren (bestand)</button><button id="m-rename">✏️ Camping hernoemen</button></div>' +
       '<input type="file" id="m-file" accept="application/json" class="hidden">' +
       '<h3>Besturing</h3><ul class="tips"><li>Slepen met de muis (of rechtermuisknop) om te schuiven, scrollen om te zoomen, pijltjes/WASD werken ook.</li><li>Klik op gasten, personeel, dieren of gebouwen voor informatie.</li><li>Spatie pauzeert, 1 / 2 / 3 zetten de snelheid, Esc stopt het bouwen.</li><li>Het spel wordt elke minuut automatisch opgeslagen in je browser.</li></ul>' +
+      '<h3>Instellingen</h3><label class="setting">Beeldsnelheid <select id="m-fps"><option value="0">Automatisch (zuinig op telefoon en tablet)</option><option value="30">Zuinig (30 beelden per seconde)</option><option value="60">Vloeiend (60 beelden per seconde)</option></select></label>' +
+      '<p class="muted small-note">Zuinig halveert het tekenwerk en scheelt flink in accu en warmte. De simulatie draait in beide standen even snel.</p>' +
       '<p class="muted">Camping Tycoon · versie ' + Util.esc(Game.version) + ' · een browsergame zonder server. Alles wordt lokaal in je browser bewaard.</p>';
     this.$('m-save').onclick = () => { Game.save(); this.notify('Spel opgeslagen.', 'good'); };
     this.$('m-campings').onclick = () => { Game.save(); this.closeModal(); Game.showStart(); };
     this.$('m-export').onclick = () => Game.exportSave();
     this.$('m-import').onclick = () => this.$('m-file').click();
     this.$('m-file').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { if (Game.loadFromString(r.result)) { this.notify('Spel geïmporteerd.', 'good'); this.closeModal(); } else this.notify('Bestand kon niet worden gelezen.', 'bad'); }; r.readAsText(f); };
+    this.$('m-fps').value = String(Game.settings.fps || 0); this.$('m-fps').onchange = e => { Game.settings.fps = +e.target.value; Game.saveSettings(); };
     this.$('m-rename').onclick = () => { const n = prompt('Nieuwe naam voor je camping:', Game.name); if (n && n.trim()) { Game.name = n.trim().slice(0, 30); this.updateHud(); } };
   },
 

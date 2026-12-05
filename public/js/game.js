@@ -7,6 +7,7 @@ const SAVE_PREFIX = 'campingTycoonSave_v1_', META_PREFIX = 'campingTycoonMeta_',
 const Game = {
   name: '', day: 0, t: 0.4, time: 0, speed: 1, prevSpeed: 1, weather: 'zon', money: 0, prices: {}, fees: {}, stats: {}, milestones: {},
   keys: new Set(), started: false, lastTs: 0, autosaveTimer: 0, milestoneTimer: 0, seed: 1, slot: 1,
+  settings: { fps: 0 }, lastSig: null, // fps 0 = automatisch (30 op touch-apparaten, anders 60)
 
   get month() { return (DATA.START_MONTH + Math.floor(this.day / DATA.DAYS_PER_MONTH)) % 12; },
   get year() { return Math.floor((DATA.START_MONTH + Math.floor(this.day / DATA.DAYS_PER_MONTH)) / 12) + 1; },
@@ -27,8 +28,11 @@ const Game = {
       UI.updateNotice(j.v);
     }).catch(() => {});
   },
+  loadSettings() { try { Object.assign(this.settings, JSON.parse(localStorage.getItem('campingTycoonSettings') || '{}')); } catch (e) { /* geen opslag */ } },
+  saveSettings() { try { localStorage.setItem('campingTycoonSettings', JSON.stringify(this.settings)); } catch (e) { /* geen opslag */ } },
+  targetFps() { return this.settings.fps || (UI.isCoarse() ? 30 : 60); },
   init() {
-    Render.init(); UI.init();
+    Render.init(); UI.init(); this.loadSettings();
     this.checkVersion(true); setInterval(() => this.checkVersion(false), 5 * 60 * 1000);
     this.migrateLegacySave();
     window.addEventListener('beforeunload', () => { if (this.started) this.save(); });
@@ -97,7 +101,7 @@ const Game = {
     World.init(MAX, MAX, { x0, y0: MAX - size, x1: x0 + size, y1: MAX }); Guests.reset(); Staff.reset(); Animals.reset(); Econ.reset(); Sprites.cache.clear(); UI.previews.clear();
     Sprites.season = DATA.seasonOf(this.month); Econ.ledger.curLabel = DATA.months[this.month] + ' ' + this.year;
     this.generateMap(this.seed); Econ.rollWeather();
-    Render.centerOnMap(); UI.select(null); UI.openCategory(null); UI.updateHud();
+    Render.invalidateAllGround(); Render.centerOnMap(); UI.select(null); UI.openCategory(null); UI.updateHud(); this.lastSig = null;
     this.started = true;
     UI.notify('Welkom bij ' + name + '! Leg een pad vanaf de ingang (onderaan), bouw een receptie en maak staplekken.', 'good');
     setTimeout(() => UI.notify('Tip: ' + DATA.tips[2], 'info'), 4000);
@@ -231,8 +235,11 @@ const Game = {
   // ---- loop ---------------------------------------------------------------------
   loop(ts) {
     requestAnimationFrame(t2 => this.loop(t2));
+    // frame-begrenzing: rAF tikt op 60-120 Hz; op touch-apparaten tekenen we standaard 30 keer per seconde (accu, warmte).
+    // De simulatie is tijdgebaseerd (dt) en verloopt in beide gevallen even snel.
+    if (this.lastTs && ts - this.lastTs < 1000 / this.targetFps() - 3) return;
     let dt = Math.min(0.1, (ts - this.lastTs) / 1000 || 0); this.lastTs = ts;
-    if (!this.started) return;
+    if (!this.started) { this.lastSig = null; return; }
     // camera met toetsen
     const k = this.keys, sp = 600 * dt / Render.cam.zoom;
     if (k.has('arrowleft') || k.has('a')) Render.cam.x -= sp; if (k.has('arrowright') || k.has('d')) Render.cam.x += sp;
@@ -243,7 +250,9 @@ const Game = {
       while (rem > 0) { const st = Math.min(rem, 0.05); this.step(st); rem -= st; }
       this.autosaveTimer += dt; if (this.autosaveTimer > 60) { this.autosaveTimer = 0; this.save(); }
     }
-    Render.draw(this.time, dt);
+    // gepauzeerd en niets veranderd (camera, muis, bouwen, selectie): niet opnieuw tekenen
+    const sig = this.speed > 0 ? null : Render.viewSignature();
+    if (sig === null || sig !== this.lastSig) { Render.draw(this.time, dt); this.lastSig = sig; }
     UI.tick(dt);
   },
   step(dt) {
@@ -280,6 +289,7 @@ const Game = {
       Econ.reset(); Object.assign(Econ, d.econ);
       Sprites.season = DATA.seasonOf(this.month); Sprites.cache.clear(); UI.previews.clear();
       if (d.cam) Object.assign(Render.cam, d.cam); else Render.centerOnMap();
+      Render.invalidateAllGround(); this.lastSig = null;
       UI.select(null); UI.openCategory(null); UI.updateHud();
       this.started = true;
       document.getElementById('startscreen').classList.add('hidden');

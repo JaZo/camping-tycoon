@@ -21,7 +21,8 @@ const World = {
     this.objects = new Map(); this.nextId = 1;
     this.owned = owned ? { x0: owned.x0, y0: owned.y0, x1: owned.x1, y1: owned.y1 } : { x0: 0, y0: 0, x1: w, y1: h };
     this.entrance = entrance ? { x: entrance.x, y: entrance.y } : { x: Math.floor((this.owned.x0 + this.owned.x1) / 2), y: this.owned.y1 - 1 };
-    this.reach = new Uint8Array(n); this.reachVersion = -1; this.pathVersion = 0;
+    this.reach = new Uint8Array(n); this.reachVersion = -1; this.pathVersion = 0; this.groundVersion = (this.groundVersion || 0) + 1;
+    if (typeof Render !== 'undefined' && Render.chunks) Render.invalidateAllGround();
     this._bfsVisit = new Int32Array(n); this._bfsPrev = new Int32Array(n); this._dist = new Int32Array(n); this._queue = new Int32Array(n); this._distBuf = new Int32Array(n); this._bfsStamp = 0;
     this.path[this.idx(this.entrance.x, this.entrance.y)] = 1;
     this.path[this.idx(this.entrance.x, this.entrance.y - 1)] = 1;
@@ -138,7 +139,7 @@ const World = {
   buyLand(dir) {
     const r = this.landStrip(dir); if (!r) return false;
     const o = this.owned; this.owned = { x0: Math.min(o.x0, r.x0), y0: Math.min(o.y0, r.y0), x1: Math.max(o.x1, r.x1), y1: Math.max(o.y1, r.y1) };
-    this.pathVersion++; return true;
+    this.pathVersion++; this.groundVersion++; if (typeof Render !== 'undefined') Render.invalidateAllGround(); return true;
   },
   // object tijdelijk uit het raster halen (verplaatsen/draaien); het blijft in de objectenlijst bestaan
   lift(o) {
@@ -150,9 +151,11 @@ const World = {
     this.objects.delete(o.id);
     this.pathVersion++;
   },
-  setPath(x, y, type) { this.path[this.idx(x, y)] = type; this.pathVersion++; },
-  clearPath(x, y) { this.path[this.idx(x, y)] = 0; this.pathVersion++; },
-  setTerrain(x, y, t) { this.terrain[this.idx(x, y)] = t; },
+  setPath(x, y, type) { this.path[this.idx(x, y)] = type; this.pathVersion++; this.groundChanged(x, y); },
+  clearPath(x, y) { this.path[this.idx(x, y)] = 0; this.pathVersion++; this.groundChanged(x, y); },
+  setTerrain(x, y, t) { this.terrain[this.idx(x, y)] = t; this.groundChanged(x, y); },
+  // grond veranderd: gecachte grondblokken van de renderer ongeldig maken (tijdens kaartgeneratie is er nog geen cache)
+  groundChanged(x, y) { this.groundVersion++; if (!this.genMode && typeof Render !== 'undefined') Render.invalidateGround(x, y); },
 
   // ---- bereikbaarheid vanaf de ingang ----------------------------------------
   recomputeReach() {

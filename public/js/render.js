@@ -7,13 +7,16 @@ const FLAT_TYPES = new Set(['tentplek', 'caravanplek', 'comfortplek', 'zwembad',
 const VEH_BOX = { tent: [-0.55, -0.42, 0.55, 0.42], caravan: [-0.75, -0.65, 0.55, 0.95], camper: [-0.8, -0.1, 0.7, 0.8] };
 const vehBox = (o, p) => { const b = VEH_BOX[p.vehicle]; return o.mirror ? [b[1], b[0], b[3], b[2]] : b; };
 
+const CHUNK = 8, CHUNK_SCALES = [0.5, 0.75, 1, 1.5, 2], CHUNK_MEM = 48 * 1024 * 1024; // grondcache: blokgrootte in tegels, schaalstappen, geheugenplafond
 const Render = {
-  canvas: null, ctx: null, nightCv: null, nctx: null, mini: null, mctx: null,
-  W: 0, H: 0, cam: { x: 0, y: 0, zoom: 1 }, hover: null, rain: [], miniTimer: 0, drawables: [],
+  canvas: null, ctx: null, nightCv: null, nctx: null, glowCv: null, gctx: null, mini: null, mctx: null,
+  W: 0, H: 0, dpr: 1, cam: { x: 0, y: 0, zoom: 1 }, hover: null, rain: [], miniTimer: 0, drawables: [],
+  chunks: new Map(), chunkMem: 0, frameNo: 0, nightKey: '', resizeCount: 0,
 
   init() {
     this.canvas = document.getElementById('game'); this.ctx = this.canvas.getContext('2d');
     this.nightCv = document.createElement('canvas'); this.nctx = this.nightCv.getContext('2d');
+    this.glowCv = document.createElement('canvas'); this.gctx = this.glowCv.getContext('2d');
     this.mini = document.getElementById('minimap'); this.mctx = this.mini.getContext('2d');
     window.addEventListener('resize', () => this.resize()); this.resize();
     for (let i = 0; i < 160; i++) this.rain.push({ x: Math.random(), y: Math.random(), s: Util.rand(0.6, 1.2) });
@@ -22,7 +25,12 @@ const Render = {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.W = window.innerWidth; this.H = window.innerHeight;
     this.canvas.width = this.W * dpr; this.canvas.height = this.H * dpr; this.canvas.style.width = this.W + 'px'; this.canvas.style.height = this.H + 'px';
-    this.nightCv.width = this.W; this.nightCv.height = this.H; this.dpr = dpr;
+    this.dpr = dpr; this.resizeCount++; this.nightKey = '';
+  },
+  // handtekening van alles wat het beeld bepaalt terwijl het spel stilstaat; gelijk = niet opnieuw tekenen (accu)
+  viewSignature() {
+    const h = this.hover, s = UI.selected, t = UI.tool;
+    return this.cam.x + '|' + this.cam.y + '|' + this.cam.zoom + '|' + this.W + '|' + this.H + '|' + this.resizeCount + '|' + (h ? h[0] + ',' + h[1] : '') + '|' + (t ? t.id : '') + '|' + (UI.toolMirror ? 1 : 0) + '|' + (s ? s.kind + s.id : '') + '|' + (UI.landHover || '') + '|' + (UI.moving ? 1 : 0) + '|' + World.pathVersion + '|' + World.groundVersion + '|' + Game.t + '|' + Game.weather + '|' + Sprites.season + '|' + Game.name;
   },
   centerOnMap() { const o = World.owned, cx = (o.x0 + o.x1) / 2, cy = (o.y0 + o.y1) / 2; this.cam.x = (cx - cy) * 32; this.cam.y = (cx + cy) * 16; this.cam.zoom = Math.max(0.6, Math.min(1.4, this.W / (World.ownedW() * 40))); },
   tileToWorld(tx, ty) { return [(tx - ty) * 32, (tx + ty) * 16]; },
@@ -57,31 +65,31 @@ const Render = {
     // omliggend terrein
     const [ax, ay] = this.tileToWorld(0, 0), [bx, by] = this.tileToWorld(World.W, 0), [cx2, cy2] = this.tileToWorld(World.W, World.H), [dx, dy] = this.tileToWorld(0, World.H);
     c.fillStyle = Sprites.season === 'winter' ? '#dfe6ec' : '#5f9a48'; c.beginPath(); c.moveTo(ax, ay - 1); c.lineTo(bx + 1, by); c.lineTo(cx2, cy2 + 1); c.lineTo(dx - 1, dy); c.closePath(); c.fill();
-    // grond
+    // grond: per blok van 8x8 tegels gecachet in een eigen canvas (zie chunk()); alleen water (animatie), afval en de ingang worden per frame getekend
     const WW = World.W, HH = World.H, waterFrame = Math.floor(time * 1.5) % 3;
     const showGrid = UI.tool && UI.tool.kind !== 'demolish' && UI.tool.kind !== 'staff';
-    for (let y = 0; y < HH; y++) for (let x = 0; x < WW; x++) {
-      const sx = (x - y) * 32, sy = (x + y) * 16;
-      if (sx < left || sx > right || sy < top || sy > bottom) continue;
-      const i = y * WW + x;
-      let kind = this.groundKind(i), variant = (x * 7 + y * 13) % 4;
-      if (kind === 'water') variant = (waterFrame + x + y) % 3;
-      c.drawImage(Sprites.ground(kind, variant), sx - 33, sy - 1, 66, 34);
-      if (!World.isOwned(x, y)) { c.drawImage(Sprites.ground('unowned', 0), sx - 33, sy - 1, 66, 34); continue; }
-      const p = World.path[i];
-      if (p) {
-        c.drawImage(Sprites.ground(p === 2 ? 'tegel' : 'grind', variant), sx - 33, sy - 1, 66, 34);
-        // randen waar geen pad grenst
-        c.strokeStyle = p === 2 ? '#8d8d89' : '#a89878'; c.lineWidth = 1.2; c.beginPath();
-        if (!World.hasPath(x, y - 1)) { c.moveTo(sx, sy); c.lineTo(sx + 32, sy + 16); }
-        if (!World.hasPath(x + 1, y)) { c.moveTo(sx + 32, sy + 16); c.lineTo(sx, sy + 32); }
-        if (!World.hasPath(x, y + 1)) { c.moveTo(sx, sy + 32); c.lineTo(sx - 32, sy + 16); }
-        if (!World.hasPath(x - 1, y)) { c.moveTo(sx - 32, sy + 16); c.lineTo(sx, sy); }
-        c.stroke();
-        const l = World.litter[i];
-        if (l) { for (let k = 0; k < l; k++) { const lx = sx - 18 + Util.hash2(x * 3 + k, y, 1) * 36, ly = sy + 6 + Util.hash2(x, y * 5 + k, 2) * 20; c.fillStyle = ['#e74c3c', '#f1c40f', '#ecf0f1', '#8e44ad'][k % 4]; c.fillRect(lx, ly, 3, 2); } }
-      }
+    const S = this.groundScale(); this.frameNo++;
+    const wet = [], ncx = Math.ceil(WW / CHUNK), ncy = Math.ceil(HH / CHUNK);
+    for (let cy = 0; cy < ncy; cy++) for (let cx = 0; cx < ncx; cx++) {
+      const x0 = cx * CHUNK, y0 = cy * CHUNK, x1 = Math.min(WW, x0 + CHUNK), y1 = Math.min(HH, y0 + CHUNK);
+      if ((x1 - y0) * 32 < left || (x0 - y1) * 32 > right || (x1 + y1) * 16 < top || (x0 + y0) * 16 > bottom) continue;
+      const ch = this.chunk(cx, cy, S);
+      c.drawImage(ch.cv, ch.wl, ch.wt, ch.w, ch.h);
+      if (ch.water.length) wet.push(ch);
     }
+    for (const ch of wet) for (const [x, y] of ch.water) {
+      const sx = (x - y) * 32, sy = (x + y) * 16;
+      c.drawImage(Sprites.ground('water', (waterFrame + x + y) % 3), sx - 33, sy - 1, 66, 34);
+      if (!World.isOwned(x, y)) c.drawImage(Sprites.ground('unowned', 0), sx - 33, sy - 1, 66, 34);
+    }
+    const lit = World.litter;
+    for (let i = 0, n = WW * HH; i < n; i++) {
+      const l = lit[i]; if (!l) continue;
+      const x = i % WW, y = (i / WW) | 0, sx = (x - y) * 32, sy = (x + y) * 16;
+      if (sx < left || sx > right || sy < top || sy > bottom) continue;
+      for (let k = 0; k < l; k++) { const lx = sx - 18 + Util.hash2(x * 3 + k, y, 1) * 36, ly = sy + 6 + Util.hash2(x, y * 5 + k, 2) * 20; c.fillStyle = ['#e74c3c', '#f1c40f', '#ecf0f1', '#8e44ad'][k % 4]; c.fillRect(lx, ly, 3, 2); }
+    }
+    this.evictChunks();
     // ingang: weg en bord
     const ex = World.entrance.x, ey = World.entrance.y;
     for (let k = 1; k <= 3; k++) { const [sx, sy] = this.tileToWorld(ex, ey + k); c.drawImage(Sprites.ground('asfalt', k), sx - 33, sy - 1, 66, 34); }
@@ -148,7 +156,7 @@ const Render = {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawNight(c);
     this.drawWeather(c, dt);
-    this.miniTimer -= dt; if (this.miniTimer <= 0) { this.miniTimer = 0.5; this.drawMinimap(); }
+    this.miniTimer -= dt; if (this.miniTimer <= 0) { this.miniTimer = 0.5; if (this.mini.offsetParent !== null) this.drawMinimap(); }
   },
   drawObject(c, o, evening) {
     let variant = o.variant; const def = DATA.items[o.type];
@@ -215,23 +223,84 @@ const Render = {
     else { const sp = Sprites.get(t.id, 0, m); const [sx, sy] = this.tileToWorld(x, y); c.drawImage(sp.cv, sx - sp.ox, sy - sp.oy, sp.w, sp.h); }
     c.globalAlpha = 1;
   },
+  // ---- grondcache ----
+  // schaal (apparaatpixels per wereldpixel) waarop blokken worden gemaakt: de kleinste stap die niet onder de huidige zoom ligt
+  groundScale() {
+    const z = this.cam.zoom, want = z * this.dpr;
+    const n = (this.W / (z * 514) + 2) * (this.H / (z * 258) + 2); // aantal zichtbare blokken (blok is 514x258 wereldpixels)
+    const maxS = Math.sqrt(CHUNK_MEM / (530000 * n)); // schaal waarbij de zichtbare blokken nog binnen het geheugenplafond passen
+    let fit = CHUNK_SCALES[0], up = CHUNK_SCALES[CHUNK_SCALES.length - 1];
+    for (const c of CHUNK_SCALES) if (c <= maxS + 1e-6) fit = c;
+    for (let i = CHUNK_SCALES.length - 1; i >= 0; i--) if (CHUNK_SCALES[i] >= want - 1e-6) up = CHUNK_SCALES[i];
+    return Math.min(up, fit);
+  },
+  chunk(cx, cy, S) {
+    const key = cx + ',' + cy + ',' + S + '|' + Sprites.season;
+    let ch = this.chunks.get(key);
+    if (ch) { ch.used = this.frameNo; return ch; }
+    const WW = World.W, HH = World.H, x0 = cx * CHUNK, y0 = cy * CHUNK, x1 = Math.min(WW, x0 + CHUNK), y1 = Math.min(HH, y0 + CHUNK);
+    const wl = (x0 - (y1 - 1)) * 32 - 33, wr = ((x1 - 1) - y0) * 32 + 33, wt = (x0 + y0) * 16 - 1, wb = ((x1 - 1) + (y1 - 1)) * 16 + 33;
+    const cv = document.createElement('canvas'); cv.width = Math.ceil((wr - wl) * S); cv.height = Math.ceil((wb - wt) * S);
+    const c = cv.getContext('2d'); c.setTransform(S, 0, 0, S, -wl * S, -wt * S); c.imageSmoothingEnabled = true;
+    const water = [];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * WW + x, sx = (x - y) * 32, sy = (x + y) * 16;
+      const kind = this.groundKind(i), variant = kind === 'water' ? (x + y) % 3 : (x * 7 + y * 13) % 4;
+      if (kind === 'water') water.push([x, y]);
+      c.drawImage(Sprites.ground(kind, variant), sx - 33, sy - 1, 66, 34);
+      if (!World.isOwned(x, y)) { c.drawImage(Sprites.ground('unowned', 0), sx - 33, sy - 1, 66, 34); continue; }
+      const p = World.path[i]; if (!p) continue;
+      c.drawImage(Sprites.ground(p === 2 ? 'tegel' : 'grind', variant), sx - 33, sy - 1, 66, 34);
+      // randen waar geen pad grenst
+      c.strokeStyle = p === 2 ? '#8d8d89' : '#a89878'; c.lineWidth = 1.2; c.beginPath();
+      if (!World.hasPath(x, y - 1)) { c.moveTo(sx, sy); c.lineTo(sx + 32, sy + 16); }
+      if (!World.hasPath(x + 1, y)) { c.moveTo(sx + 32, sy + 16); c.lineTo(sx, sy + 32); }
+      if (!World.hasPath(x, y + 1)) { c.moveTo(sx, sy + 32); c.lineTo(sx - 32, sy + 16); }
+      if (!World.hasPath(x - 1, y)) { c.moveTo(sx - 32, sy + 16); c.lineTo(sx, sy); }
+      c.stroke();
+    }
+    ch = { cv, wl, wt, w: wr - wl, h: wb - wt, cx, cy, water, used: this.frameNo, bytes: cv.width * cv.height * 4 };
+    this.chunks.set(key, ch); this.chunkMem += ch.bytes;
+    return ch;
+  },
+  evictChunks() {
+    if (this.chunkMem <= CHUNK_MEM) return;
+    const old = [...this.chunks.entries()].filter(([, ch]) => ch.used !== this.frameNo).sort((a, b) => a[1].used - b[1].used);
+    for (const [k, ch] of old) { if (this.chunkMem <= CHUNK_MEM * 0.75) break; this.chunks.delete(k); this.chunkMem -= ch.bytes; }
+  },
+  // tegel (x, y) veranderd: het blok en de buurblokken (padranden lopen door) opnieuw laten maken
+  invalidateGround(x, y) {
+    if (!this.chunks.size) return;
+    const cx0 = Math.floor((x - 1) / CHUNK), cx1 = Math.floor((x + 1) / CHUNK), cy0 = Math.floor((y - 1) / CHUNK), cy1 = Math.floor((y + 1) / CHUNK);
+    for (const [k, ch] of this.chunks) if (ch.cx >= cx0 && ch.cx <= cx1 && ch.cy >= cy0 && ch.cy <= cy1) { this.chunks.delete(k); this.chunkMem -= ch.bytes; }
+  },
+  invalidateAllGround() { this.chunks.clear(); this.chunkMem = 0; },
+
   drawNight(c) {
     const dark = this.darkness(); if (dark <= 0) return;
-    const n = this.nctx, W = this.W, H = this.H, z = this.cam.zoom;
-    n.setTransform(1, 0, 0, 1, 0, 0); n.globalCompositeOperation = 'source-over'; n.clearRect(0, 0, W, H);
-    n.fillStyle = 'rgba(8,14,50,' + (0.58 * dark).toFixed(3) + ')'; n.fillRect(0, 0, W, H);
-    n.globalCompositeOperation = 'destination-out';
-    const hole = (x, y, r, a) => { const g = n.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(0,0,0,' + a + ')'); g.addColorStop(1, 'rgba(0,0,0,0)'); n.fillStyle = g; n.fillRect(x - r, y - r, r * 2, r * 2); };
-    const lights = [];
-    for (const o of World.objects.values()) {
-      if (o.type === 'lantaarn') { const [sx, sy] = this.tileToScreen(o.x + 0.5, o.y + 0.5); if (sx > -100 && sx < W + 100 && sy > -100 && sy < H + 100) { hole(sx, sy - 30 * z, 75 * z, 0.9); lights.push([sx, sy - 30 * z, 75 * z, '255,220,120']); } }
-      else if (o.type === 'kampvuurplaats' && Game.isEvening()) { const [sx, sy] = this.tileToScreen(o.x + 0.5, o.y + 0.5); hole(sx, sy - 8 * z, 60 * z, 0.85); lights.push([sx, sy - 8 * z, 60 * z, '255,150,60']); }
-      else if (DATA.items[o.type].indoor || DATA.items[o.type].acc) { const [sx, sy] = this.tileToScreen(o.x + o.w / 2, o.y + o.h / 2); if (sx > -100 && sx < W + 100 && sy > -100 && sy < H + 100) hole(sx, sy - 10 * z, 45 * z, 0.5); }
+    const W = this.W, H = this.H, z = this.cam.zoom, NS = 0.25, nw = Math.max(1, Math.ceil(W * NS)), nh = Math.max(1, Math.ceil(H * NS));
+    const db = Math.round(dark * 20) / 20, ev = Game.isEvening();
+    // nachtlaag (donker met lichtvlekken) en gloed op kwart-resolutie; alleen opnieuw gemaakt als camera, licht of objecten veranderen
+    const key = nw + '|' + nh + '|' + Math.round(this.cam.x) + '|' + Math.round(this.cam.y) + '|' + z.toFixed(3) + '|' + db + '|' + ev + '|' + World.pathVersion + '|' + World.objects.size;
+    if (key !== this.nightKey) {
+      this.nightKey = key;
+      const n = this.nctx, g = this.gctx;
+      if (this.nightCv.width !== nw || this.nightCv.height !== nh) { this.nightCv.width = nw; this.nightCv.height = nh; this.glowCv.width = nw; this.glowCv.height = nh; }
+      n.setTransform(NS, 0, 0, NS, 0, 0); n.globalCompositeOperation = 'source-over'; n.clearRect(0, 0, W, H);
+      n.fillStyle = 'rgba(8,14,50,' + (0.58 * db).toFixed(3) + ')'; n.fillRect(0, 0, W, H);
+      n.globalCompositeOperation = 'destination-out';
+      g.setTransform(NS, 0, 0, NS, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+      const hole = (x, y, r, a) => { const gr = n.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(0,0,0,' + a + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)'); n.fillStyle = gr; n.fillRect(x - r, y - r, r * 2, r * 2); };
+      const glow = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(' + col + ',' + (0.22 * db) + ')'); gr.addColorStop(1, 'rgba(' + col + ',0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
+      const onScreen = (sx, sy) => sx > -100 && sx < W + 100 && sy > -100 && sy < H + 100;
+      for (const o of World.objects.values()) {
+        if (o.type === 'lantaarn') { const [sx, sy] = this.tileToScreen(o.x + 0.5, o.y + 0.5); if (onScreen(sx, sy)) { hole(sx, sy - 30 * z, 75 * z, 0.9); glow(sx, sy - 30 * z, 75 * z, '255,220,120'); } }
+        else if (o.type === 'kampvuurplaats' && ev) { const [sx, sy] = this.tileToScreen(o.x + 0.5, o.y + 0.5); if (onScreen(sx, sy)) { hole(sx, sy - 8 * z, 60 * z, 0.85); glow(sx, sy - 8 * z, 60 * z, '255,150,60'); } }
+        else if (DATA.items[o.type].indoor || DATA.items[o.type].acc) { const [sx, sy] = this.tileToScreen(o.x + o.w / 2, o.y + o.h / 2); if (onScreen(sx, sy)) hole(sx, sy - 10 * z, 45 * z, 0.5); }
+      }
     }
-    c.drawImage(this.nightCv, 0, 0);
-    c.globalCompositeOperation = 'lighter';
-    for (const l of lights) { const g = c.createRadialGradient(l[0], l[1], 0, l[0], l[1], l[2]); g.addColorStop(0, 'rgba(' + l[3] + ',' + (0.22 * dark) + ')'); g.addColorStop(1, 'rgba(' + l[3] + ',0)'); c.fillStyle = g; c.fillRect(l[0] - l[2], l[1] - l[2], l[2] * 2, l[2] * 2); }
-    c.globalCompositeOperation = 'source-over';
+    c.drawImage(this.nightCv, 0, 0, W, H);
+    c.globalCompositeOperation = 'lighter'; c.drawImage(this.glowCv, 0, 0, W, H); c.globalCompositeOperation = 'source-over';
   },
   drawWeather(c, dt) {
     if (Game.weather !== 'regen') { if (Game.weather === 'bewolkt') { c.fillStyle = 'rgba(120,130,150,0.12)'; c.fillRect(0, 0, this.W, this.H); } return; }

@@ -49,6 +49,18 @@ Het spel wordt elke minuut automatisch in de browser opgeslagen (localStorage). 
 | Volledig scherm | `F` of de knop ⛶ rechtsboven. Op iPad/iPhone staat Apple dit alleen in Safari toe; open het spel daar via *Delen → Zet op beginscherm* als schermvullende app (werkt ook als Firefox je standaardbrowser is) |
 | Slopen | `X` of `Delete`; gebouwen, dieren en personeel vragen om bevestiging, paden en begroeiing niet (die kun je ook wegslepen) |
 
+## Prestaties en accu
+
+Het spel is gemaakt om zuinig te zijn op telefoons en tablets:
+
+- De grond (gras, zand, paden met randen) wordt per blok van 8 × 8 tegels in een eigen canvas bewaard en alleen opnieuw getekend als er iets aan verandert. Per frame zijn dat tientallen tekenopdrachten in plaats van honderden tot duizenden.
+- De nachtlaag (duisternis met lichtvlekken van lantaarns en kampvuren) wordt op kwart-resolutie gemaakt en alleen vernieuwd als de camera, het licht of de objecten veranderen.
+- Op touch-apparaten tekent het spel standaard 30 keer per seconde, op desktops 60. Dit staat in het menu onder *Instellingen › Beeldsnelheid* (automatisch, zuinig of vloeiend). De simulatie is tijdgebaseerd en verloopt in alle standen even snel.
+- Gepauzeerd en zonder camera-, muis- of bouwactie wordt het beeld niet opnieuw getekend.
+- Geen `backdrop-filter` (vervagen) achter HUD en panelen; dat kost op mobiele GPU's elk frame opnieuw werk.
+
+Meten: `public/index.html?test=1&perf=1&days=3` logt de tekentijd per frame in verschillende situaties (dag, nacht, regen, uitgezoomd, zonder entiteiten) en de tijd per simulatiestap. Meet in een browser met GPU-versnelling; software-rendering geeft een vertekend beeld bij schermvullende lagen.
+
 ## Cache-busting
 
 GitHub Pages laat bestanden tien minuten cachen. De deploy-workflow vult daarom de commit-hash in op de plek van `__V__` in `public/index.html` (als `?v=` achter elke script- en css-link) en schrijft `public/version.json`. Bij het starten vergelijkt het spel zijn ingebakken versie met `version.json` (buiten de cache om) en herlaadt het zichzelf één keer als die afwijkt; tijdens het spelen verschijnt bij een nieuwe versie een melding met een herlaadknop.
@@ -83,4 +95,4 @@ Er is geen build-stap. De bestanden in `public/js/` worden in volgorde geladen d
 | `render.js` | camera, tekenen, nacht, weer, minimap |
 | `ui.js` | HUD, panelen, invoer |
 | `game.js` | spel-loop, kaartgeneratie, opslaan en laden |
-| `selftest.js` | automatische test: `public/index.html?test=1&days=30` bouwt een complete camping en spoelt dagen door; `&scenario=start` simuleert een bescheiden beginnerscamping; `&input=1` test de muis- en toetsinvoer (uitvoer in de console) |
+| `selftest.js` | automatische test: `public/index.html?test=1&days=30` bouwt een complete camping en spoelt dagen door; `&scenario=start` simuleert een bescheiden beginnerscamping; `&input=1` test de muis- en toetsinvoer; `&perf=1` meet de tekentijd per frame; `&share=1` maakt de deelafbeelding (uitvoer in de console) |
