@@ -157,6 +157,20 @@ window.runSelfTest = function () {
     Render.draw(Game.time, 0.016);
     Game.speed = 0;
     UI.updateHud();
+    if (params.get('share')) {
+      // deelafbeelding (Open Graph): spel zonder HUD met titelkaart; schermafdruk maken op 1200×630, zie README
+      for (const id of ['hud', 'toolbar', 'minimap-wrap', 'hint', 'toasts']) document.getElementById(id).style.display = 'none';
+      if (params.get('zoom')) Render.cam.zoom = +params.get('zoom');
+      Render.draw(Game.time, 0.016);
+      const ov = document.createElement('div'); ov.id = 'share-overlay';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:50;pointer-events:none;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:linear-gradient(to top,rgba(8,18,8,0.93) 0%,rgba(8,18,8,0.72) 24%,rgba(8,18,8,0) 48%)';
+      ov.innerHTML = '<div style="position:absolute;left:52px;right:52px;bottom:42px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px">'
+        + '<div><div style="font-size:76px;font-weight:800;line-height:1;white-space:nowrap;color:#f6d365;text-shadow:0 4px 0 rgba(0,0,0,0.45),0 10px 30px rgba(0,0,0,0.6);letter-spacing:-1px">⛺ Camping Tycoon</div>'
+        + '<div style="font-size:33px;font-weight:600;color:#f2efe6;margin-top:16px;text-shadow:0 2px 10px rgba(0,0,0,0.7)">Bouw de gezelligste camping van Nederland</div>'
+        + '<div style="display:flex;gap:10px;margin-top:20px;font-size:21px;font-weight:600;color:#e8e3d4">' + ['Gratis in je browser', 'Geen installatie', 'Ook op tablet en telefoon'].map(t => '<span style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:999px;padding:6px 16px">' + t + '</span>').join('') + '</div></div>'
+        + '<div style="font-size:24px;font-weight:600;color:#b5b0a3;white-space:nowrap;text-shadow:0 2px 8px rgba(0,0,0,0.7)">jazo.github.io/camping-tycoon</div></div>';
+      document.body.appendChild(ov);
+    }
     if (params.get('panel') === 'gasten') UI.openModal('Gasten', b => UI.guestsPanel(b));
     if (params.get('panel') === 'fin') UI.openModal('Financiën', b => UI.financePanel(b));
     if (params.get('cat')) UI.openCategory(params.get('cat'));

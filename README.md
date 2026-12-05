@@ -53,6 +53,20 @@ Het spel wordt elke minuut automatisch in de browser opgeslagen (localStorage). 
 
 GitHub Pages laat bestanden tien minuten cachen. De deploy-workflow vult daarom de commit-hash in op de plek van `__V__` in `public/index.html` (als `?v=` achter elke script- en css-link) en schrijft `public/version.json`. Bij het starten vergelijkt het spel zijn ingebakken versie met `version.json` (buiten de cache om) en herlaadt het zichzelf één keer als die afwijkt; tijdens het spelen verschijnt bij een nieuwe versie een melding met een herlaadknop.
 
+## Delen
+
+Een gedeelde link (WhatsApp, Slack, Facebook, LinkedIn, Mastodon, X) krijgt een voorvertoning via de Open Graph- en Twitter-card-tags in `public/index.html`. De afbeelding is `public/og-image.jpg` (1200 × 630, JPEG onder 300 kB zodat ook WhatsApp hem toont).
+
+De afbeelding is een echte schermafdruk van het spel. Opnieuw maken: open `public/index.html?test=1&share=1&days=3&t=0.45&weather=zon&zoom=1.1&cx=3&cy=20` in een venster van 1200 × 630, bijvoorbeeld met headless Chrome:
+
+```bash
+chrome --headless=new --window-size=1200,630 --virtual-time-budget=8000 --screenshot=og-image.png "http://localhost:8765/public/?test=1&share=1&days=3&t=0.45&weather=zon&zoom=1.1&cx=3&cy=20"
+```
+
+Sla het resultaat op als JPEG (kwaliteit ±90 %) als `public/og-image.jpg`. De parameter `share=1` verbergt de HUD en legt de titelkaart over het beeld; `cx`/`cy` verschuiven de camera ten opzichte van de ingang, `t` is het tijdstip (0 = middernacht, 0,5 = middag).
+
+Sociale media bewaren een voorvertoning lang. Na een nieuwe afbeelding: Facebook en WhatsApp vernieuwen via de [Sharing Debugger](https://developers.facebook.com/tools/debug/) ("Scrape again"), Slack en andere diensten vernieuwen vanzelf na een tijdje of met een `?x=1` achter de link.
+
 ## Ontwikkeling
 
 Er is geen build-stap. De bestanden in `public/js/` worden in volgorde geladen door `public/index.html`:
